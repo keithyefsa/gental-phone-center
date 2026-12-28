@@ -200,18 +200,18 @@ function alloc(id,v){const s=DB.stock.find(x=>x.id===id);s.ag=v?+v:null;s.at=Dat
 function delStock(id){const s=DB.stock.find(x=>x.id===id);if(confirm('Delete '+s.n+' from stock? This cannot be undone.')){DB.stock=DB.stock.filter(x=>x.id!==id);saveDB()&&vStock()}}
 
 function vAgents(){
-  page('Agents',(DB.agents.length?DB.agents.map(a=>`<div class="item"><div><b>${esc(a.name)}</b> ${a.on?'':'<span class="age">Deactivated</span>'}<small>${esc(a.email||a.user)} &middot; ${esc(a.phone)}</small><small>${money(a.rate)} per phone &middot; owed ${money(bal(a.id))}</small></div><div class="acts"><button class="btn g sm" onclick="resetPw(${a.id})">Reset password</button><button class="btn r" onclick="toggleAg(${a.id})">${a.on?'Deactivate':'Activate'}</button></div></div>`).join(''):'<p class="empty">No agents yet. Tap Add agent to create the first one.</p>'),'<button class="btn sm" onclick="agentForm()">+ Add agents</button>');
+  page('Agents',(DB.agents.length?DB.agents.map(a=>`<div class="item"><div><b>${esc(a.name)}</b> ${a.on?'':'<span class="age">Deactivated</span>'}<small>${esc(a.email||a.user)} &middot; ${esc(a.phone)}</small><small>Owed ${money(bal(a.id))}</small></div><div class="acts"><button class="btn g sm" onclick="resetPw(${a.id})">Reset password</button><button class="btn r" onclick="toggleAg(${a.id})">${a.on?'Deactivate':'Activate'}</button></div></div>`).join(''):'<p class="empty">No agents yet. Tap Add agent to create the first one.</p>'),'<button class="btn sm" onclick="agentForm()">+ Add agents</button>');
 }
 function agentForm(){
   const f=(i,l,x)=>`<label for="${i}">${l}</label><input id="${i}" ${x||''} autocomplete="off">`;
-  openSheet('Add agent',`${f('an','Full name')}${f('ap','Phone','type="tel"')}${f('ae','Email address','type="email" autocapitalize="none"')}${f('apw','Password (8+ characters)')}${f('ar','Commission per phone (UGX)','type="number" inputmode="numeric" min="0"')}<div class="err" id="err"></div><button class="btn" onclick="addAgent()">Create agent</button>`);
+  openSheet('Add agent',`${f('an','Full name')}${f('ap','Phone','type="tel"')}${f('ae','Email address','type="email" autocapitalize="none"')}${f('apw','Password (8+ characters)')}<div class="err" id="err"></div><button class="btn" onclick="addAgent()">Create agent</button>`);
 }
 async function addAgent(){
-  const name=$('an').value.trim(),phone=$('ap').value.trim(),email=$('ae').value.trim().toLowerCase(),pw=$('apw').value,rate=Math.round(+$('ar').value||0);
+  const name=$('an').value.trim(),phone=$('ap').value.trim(),email=$('ae').value.trim().toLowerCase(),pw=$('apw').value;
   if(!name||!phone||!email)return err('Enter the name, phone and email address.');
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)||(DB.admin&&DB.admin.email===email)||DB.agents.some(a=>(a.email||a.user)===email))return err('Enter a unique valid email address.');
   if(pw.length<8)return err('The password needs at least 8 characters.');
-  try{await api('/api/gpc/agents','POST',{name,phone,email,password:pw,rate});await loadRemoteState();closeSheet();vAgents()}
+  try{await api('/api/gpc/agents','POST',{name,phone,email,password:pw,rate:0});await loadRemoteState();closeSheet();vAgents()}
   catch(e){err(e.message)}
 }
 async function resetPw(id){const a=DB.agents.find(x=>x.id===id),p=prompt('New password for '+a.name+' (8+ characters)');if(p===null)return;if(p.length<8)return alert('The password needs at least 8 characters.');try{await api('/api/gpc/agents/'+id+'/password','POST',{password:p});await loadRemoteState();alert('Password reset. Give the new password to '+a.name+'.')}catch(e){alert(e.message)}}
