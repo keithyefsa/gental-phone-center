@@ -1,5 +1,5 @@
 // Network-first so updates to the site always arrive; the cache is only a fallback.
-const C = 'gpc-shell-v11';
+const C = 'gpc-shell-v12';
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(C).then(c => c.addAll(['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-maskable-192.png?v=3', './icon-maskable-512.png?v=3', './icon-192.png?v=3', './icon-512.png?v=3', './apple-touch-icon.png?v=3'])).then(() => self.skipWaiting()));
 });
