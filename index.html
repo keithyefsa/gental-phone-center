@@ -106,7 +106,8 @@ footer a{color:var(--lk);text-decoration:none;font-weight:600}
 <script>
 const $=id=>document.getElementById(id),AGED=14;
 const API='https://bmy-api.yefsatech.online';
-let API_TOKEN=sessionStorage.getItem('gpc_token')||'',GPC_INITIALIZED=false;
+let API_TOKEN=sessionStorage.getItem('gpc_token')||'',GPC_INITIALIZED=false,MUST_SIGN=false,INK=0;
+const AGREEMENT=`<h3>Gentle Phone Center Agent Agreement</h3><p>By accepting phone stock, the agent agrees to:</p><ol><li>Keep every allocated phone safe and in good condition.</li><li>Keep serial numbers and stock movements traceable. Do not swap, lend or transfer stock without Admin approval.</li><li>Record every sale accurately with the correct customer, selling price and payment details.</li><li>Never sell, conceal, give away or personally use business stock without permission.</li><li>Earn only the commission assigned to the specific phone sold. Commission belongs to the individual phone, not a flat agent rate.</li><li>Immediately report loss, damage, theft, disputes or stock discrepancies to the Admin.</li><li>Return unsold stock and business property when requested or when the working relationship ends.</li><li>Cooperate with stock counts and account for all phones in your custody and recorded transactions.</li></ol><p>Misuse, unexplained shortages, false records or failure to account for stock may lead to deactivation and further action by the business.</p>`;
 let DB={owner:null,agents:[],stock:[],pays:[]},RDATA=[],NEXTNO=1,saveChain=Promise.resolve(),lastSaveError=null,STATE_VERSION=0;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'UGX '+Number(n).toLocaleString('en-US'),m2=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -118,7 +119,7 @@ function snapshot(){return {...DB,receipts:RDATA,next_no:NEXTNO}}
 function queueSave(){if(!API_TOKEN)return true;lastSaveError=null;saveChain=saveChain.then(async()=>{const payload={...snapshot(),_version:STATE_VERSION};const result=await api('/api/gpc/state','PUT',payload);STATE_VERSION=Number(result.version||STATE_VERSION+1)}).catch(e=>{lastSaveError=e;alert('GPC could not save: '+e.message);return loadRemoteState().then(route).catch(()=>{}) });return true}
 const saveDB=()=>queueSave();
 const R=()=>RDATA,saveR=a=>{RDATA=a;return true};
-async function loadRemoteState(){const r=await api('/api/gpc/state');applyState(r.state,r.version);me=r.actor?.kind==='owner'?'owner':r.actor?.id; if(me!==null&&me!==undefined)sessionStorage.setItem('gpc_me',me)}
+async function loadRemoteState(){const r=await api('/api/gpc/state');applyState(r.state,r.version);MUST_SIGN=!!r.must_sign;me=r.actor?.kind==='owner'?'owner':r.actor?.id; if(me!==null&&me!==undefined)sessionStorage.setItem('gpc_me',me)}
 const agn=r=>!r.agent||r.agent==='Owner'?'Admin':r.agent;
 const uid=()=>Date.now()*1000+Math.floor(Math.random()*1e3);
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
@@ -130,7 +131,7 @@ const earned=a=>R().filter(r=>r.aid===a).reduce((s,r)=>s+(r.com||0),0),paid=a=>D
 const go=v=>{location.hash=v?'#'+v:'#'};
 const err=t=>{$('err').textContent=t};
 function sess(v){sessionStorage.setItem('gpc_me',v);me=v;go('');route()}
-function out(){sessionStorage.removeItem('gpc_me');sessionStorage.removeItem('gpc_token');API_TOKEN='';me=null;cart=[];CU={n:'',p:'',pay:0};go('');route()}
+function out(){sessionStorage.removeItem('gpc_me');sessionStorage.removeItem('gpc_token');API_TOKEN='';me=null;cart=[];CU={n:'',p:'',pay:0};MUST_SIGN=false;go('');route()}
 function drawer(o){document.body.classList.toggle('open',!!o)}
 function page(t,b,x){$('app').innerHTML=`<div class="top"><h2>${t}</h2>${x||''}</div>`+b}
 
@@ -143,6 +144,7 @@ function route(){
   drawer(0);closeSheet();const mb=$('mb');
   if(!me){mb.hidden=true;$('dr').innerHTML='';return loginView()}
   if(!O()&&!(ag()&&ag().on)){out();return}
+  if(!O()&&MUST_SIGN){mb.hidden=true;$('dr').innerHTML='';return signView()}
   mb.hidden=false;
   const [p,id]=location.hash.slice(1).split('/');
   const V={stock:vStock,sale:vSale,sales:vSales,com:vCom,agreement:()=>agreementView(),agents:O()?vAgents:vDash,r:()=>vRcpt(id)};
@@ -167,7 +169,7 @@ async function doLogin(){
   if(setup&&!body.name)return err('Enter the admin full name.');
   try{
     const result=await api('/api/gpc/login','POST',body);
-    API_TOKEN=result.token;sessionStorage.setItem('gpc_token',API_TOKEN);GPC_INITIALIZED=true;applyState(result.state,result.version);
+    API_TOKEN=result.token;sessionStorage.setItem('gpc_token',API_TOKEN);GPC_INITIALIZED=true;applyState(result.state,result.version);MUST_SIGN=!!result.must_sign;
     const actor=result.actor;me=actor.kind==='owner'?'owner':actor.id;sessionStorage.setItem('gpc_me',me);go('');route();
   }catch(e){err(e.message)}
 }
@@ -322,7 +324,28 @@ window.addEventListener('appinstalled',()=>{if(gpcInstallButton)gpcInstallButton
 
 
 function agreementView(){
- page('Agent Agreement',`<div class="box"><h3>Gentle Phone Center Agent Agreement</h3><p>By accepting phone stock, the agent agrees to:</p><ol><li>Keep every allocated phone safe and in good condition.</li><li>Keep serial numbers and stock movements traceable. Do not swap, lend or transfer stock without Admin approval.</li><li>Record every sale accurately with the correct customer, selling price and payment details.</li><li>Never sell, conceal, give away or personally use business stock without permission.</li><li>Earn only the commission assigned to the specific phone sold. Commission belongs to the individual phone, not a flat agent rate.</li><li>Immediately report loss, damage, theft, disputes or stock discrepancies to the Admin.</li><li>Return unsold stock and business property when requested or when the working relationship ends.</li><li>Cooperate with stock counts and account for all phones in your custody and recorded transactions.</li></ol><p>Misuse, unexplained shortages, false records or failure to account for stock may lead to deactivation and further action by the business.</p><p><b>Account:</b> ${esc(O()?'Admin':ag().name)} &nbsp; <b>Date:</b> ${today()}</p></div>`);
+ page('Agent Agreement',`<div class="box">${AGREEMENT}<p><b>Account:</b> ${esc(O()?'Admin':ag().name)} &nbsp; <b>Date:</b> ${today()}</p></div><div id="sigs"></div>`);
+ showSignatures();
+}
+async function showSignatures(){
+ try{const r=await api('/api/gpc/agreement/signatures'),el=$('sigs');if(!el)return;
+  el.innerHTML=r.signatures.map(s=>`<div class="box"><h3>Signed by ${esc(s.name)}</h3><img src="${esc(s.signature)}" alt="Signature of ${esc(s.name)}" style="width:100%;max-width:400px;background:#fff;border-radius:8px"><p class="mu">${esc(new Date(s.signed_at).toLocaleString())} &middot; Agreement version ${esc(s.version)}</p></div>`).join('')}catch(e){}
+}
+function signView(){
+ page('Agent Agreement',`<div class="box">${AGREEMENT}<p class="mu">Read the agreement, then sign to continue.</p><label for="sgn">Full name (${esc(ag().name)})</label><input id="sgn" autocomplete="off"><label>Signature (draw with your finger or mouse)</label><canvas id="pad" width="600" height="220" style="width:100%;background:#fff;border:1px solid var(--bd);border-radius:12px;touch-action:none"></canvas><button class="btn g" type="button" onclick="$('pad').getContext('2d').fillRect(0,0,600,220);INK=0">Clear</button><label class="chk"><input type="checkbox" id="sga">I have read and accept this agreement</label><div class="err" id="err" role="alert"></div><button class="btn" onclick="signAgreement()">Sign and continue</button><button class="btn g" onclick="out()">Sign out</button></div>`);
+ const c=$('pad'),x=c.getContext('2d');let last=null;INK=0;
+ x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.lineWidth=3;x.lineCap='round';x.strokeStyle='#000';
+ const at=e=>{const b=c.getBoundingClientRect();return[(e.clientX-b.left)*c.width/b.width,(e.clientY-b.top)*c.height/b.height]};
+ c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);last=at(e)};
+ c.onpointermove=e=>{if(!last)return;const p=at(e);x.beginPath();x.moveTo(...last);x.lineTo(...p);x.stroke();INK+=Math.hypot(p[0]-last[0],p[1]-last[1]);last=p};
+ c.onpointerup=c.onpointercancel=()=>{last=null};
+}
+async function signAgreement(){
+ const name=$('sgn').value.trim();
+ if(!name)return err('Type your full name.');
+ if(INK<80)return err('Draw your signature.');
+ if(!$('sga').checked)return err('Tick the box to accept the agreement.');
+ try{await api('/api/gpc/agreement/sign','POST',{name,agreed:true,signature:$('pad').toDataURL('image/png')});MUST_SIGN=false;go('');route()}catch(e){err(e.message)}
 }
 async function adminProfile(){
  const name=prompt('Admin full name',DB.admin?.name||'');if(name===null)return;
