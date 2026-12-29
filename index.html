@@ -145,10 +145,10 @@ function route(){
   if(!O()&&!(ag()&&ag().on)){out();return}
   mb.hidden=false;
   const [p,id]=location.hash.slice(1).split('/');
-  const V={stock:vStock,sale:vSale,sales:vSales,com:vCom,agents:O()?vAgents:vDash,r:()=>vRcpt(id)};
+  const V={stock:vStock,sale:vSale,sales:vSales,com:vCom,agreement:()=>agreementView(),agents:O()?vAgents:vDash,r:()=>vRcpt(id)};
   (V[p]||vDash)();window.scrollTo(0,0);
   const M=O()?[['','Dashboard'],['stock','Stock'],['agents','Agents'],['sale','New sale'],['sales','Sales register'],['com','Commissions']]:[['','Dashboard'],['stock','My stock'],['sale','New sale'],['sales','My sales'],['com','My commission']];
-  $('dr').innerHTML=`<div class="me">Signed in as <b>${O()?'Admin':esc(ag().name)}</b>${O()&&DB.admin?'<br><small>'+esc(DB.admin.name||'')+' &middot; '+esc(DB.admin.email||'')+'</small><br><button class="btn g sm" onclick="adminProfile()">Edit profile</button>':''}</div>`+M.map(([h,t])=>`<a class="${(p||'')===h?'on':''}" onclick="go('${h}')">${t}</a>`).join('')+'<a onclick="agreementView()">Agent Agreement</a><button class="btn g" onclick="out()">Sign out</button>';
+  $('dr').innerHTML=`<div class="me">Signed in as <b>${O()?'Admin':esc(ag().name)}</b>${O()&&DB.admin?'<br><small>'+esc(DB.admin.name||'')+' &middot; '+esc(DB.admin.email||'')+'</small><br><button class="btn g sm" onclick="adminProfile()">Edit profile</button>':''}</div>`+M.map(([h,t])=>`<a class="${(p||'')===h?'on':''}" onclick="go('${h}')">${t}</a>`).join('')+'<a class="'+(p==='agreement'?'on':'')+'" onclick="drawer(0);go(\'agreement\')">Agent Agreement</a><button class="btn g" onclick="out()">Sign out</button>';
 }
 addEventListener('hashchange',route);
 addEventListener('keydown',e=>{if(e.key==='Enter'&&['lu','lp','lp2'].includes(e.target.id))doLogin()});
