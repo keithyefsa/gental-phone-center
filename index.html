@@ -104,7 +104,7 @@ footer a{color:var(--lk);text-decoration:none;font-weight:600}
 </div>
 <footer><a href="https://www.yefsatech.online" target="_blank" rel="noopener noreferrer">Powered by YefsaTech</a></footer>
 <script>
-const $=id=>document.getElementById(id),AGED=14;
+const $=id=>document.getElementById(id),AGED=7;
 const API='https://bmy-api.yefsatech.online';
 let API_TOKEN=sessionStorage.getItem('gpc_token')||'',GPC_INITIALIZED=false,MUST_SIGN=false,INK=0;
 const AGREEMENT=`<h3>Gentle Phone Center Agent Agreement</h3><p>By accepting phone stock, the agent agrees to:</p><ol><li>Keep every allocated phone safe and in good condition.</li><li>Keep serial numbers and stock movements traceable. Do not swap, lend or transfer stock without Admin approval.</li><li>Record every sale accurately with the correct customer, selling price and payment details.</li><li>Never sell, conceal, give away or personally use business stock without permission.</li><li>Earn only the commission assigned to the specific phone sold. Commission belongs to the individual phone, not a flat agent rate.</li><li>Immediately report loss, damage, theft, disputes or stock discrepancies to the Admin.</li><li>Return unsold stock and business property when requested or when the working relationship ends.</li><li>Cooperate with stock counts and account for all phones in your custody and recorded transactions.</li></ol><p>Misuse, unexplained shortages, false records or failure to account for stock may lead to deactivation and further action by the business.</p>`;
@@ -113,7 +113,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const money=n=>'UGX '+Number(n).toLocaleString('en-US'),m2=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const fd=d=>/^\d{4}-\d\d-\d\d$/.test(d)?d.slice(8)+'/'+d.slice(5,7)+'/'+d.slice(2,4):d,noTxt=r=>r.no.replace('RCT-','#');
 async function api(path,method='GET',body){loading(1);try{return await api0(path,method,body)}finally{loading(-1)}}
-async function api0(path,method,body){const h={};if(body)h['Content-Type']='application/json';if(API_TOKEN)h.Authorization='Bearer '+API_TOKEN;let r;try{r=await fetch(API+path,{method,headers:h,body:body?JSON.stringify(body):undefined})}catch(e){throw new Error('Cannot connect to GPC. Check your internet connection.')}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Request failed ('+r.status+')');return j}
+async function api0(path,method,body){const h={};if(body)h['Content-Type']='application/json';if(API_TOKEN)h.Authorization='Bearer '+API_TOKEN;let r;try{r=await fetch(API+path,{method,headers:h,body:body?JSON.stringify(body):undefined})}catch(e){throw new Error('Cannot connect to GPC. Check your internet connection.')}const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'Request failed ('+r.status+')'),{status:r.status});return j}
 function applyState(state,version=STATE_VERSION){DB={owner:null,agents:[],stock:[],pays:[],...(state||{})};RDATA=Array.isArray(state?.receipts)?state.receipts:[];NEXTNO=Number(state?.next_no||1);STATE_VERSION=Number(version||1)}
 function snapshot(){return {...DB,receipts:RDATA,next_no:NEXTNO}}
 function queueSave(){if(!API_TOKEN)return true;lastSaveError=null;saveChain=saveChain.then(async()=>{const payload={...snapshot(),_version:STATE_VERSION};const result=await api('/api/gpc/state','PUT',payload);STATE_VERSION=Number(result.version||STATE_VERSION+1)}).catch(e=>{lastSaveError=e;alert('GPC could not save: '+e.message);return loadRemoteState().then(route).catch(()=>{}) });return true}
@@ -159,7 +159,13 @@ function loginView(){
   const f=!GPC_INITIALIZED;
   $('app').innerHTML=`<h1>GENTLE PHONE CENTER</h1><p class="sub">${f?'SET UP ADMIN ACCESS':'SIGN IN'}</p><div class="box">${f?'<p class="mu">Create the GPC admin account with a unique email address.</p><label for="ln">Admin full name</label><input id="ln" autocomplete="name"><label for="lu">Email address</label><input id="lu" type="email" autocomplete="email" autocapitalize="none">':'<label for="lu">Email address</label><input id="lu" type="email" autocomplete="username" autocapitalize="none">'}<label for="lp">${f?'New password (8+ characters)':'Password'}</label><input id="lp" type="password" autocomplete="${f?'new-password':'current-password'}">${f?'<label for="lp2">Confirm password</label><input id="lp2" type="password" autocomplete="new-password">':''}<label class="chk"><input type="checkbox" onchange="['lp','lp2'].forEach(i=>{const e=$(i);if(e)e.type=this.checked?'text':'password'})">Show password</label><div class="err" id="err" role="alert"></div><button class="btn" onclick="doLogin()">${f?'Create admin account':'Sign in'}</button></div>`;
 }
+// Sign-in limit: 3 wrong attempts, then wait 30 seconds (kept across page reloads)
+const MAX_TRIES=3,LOCK_MS=30000;let lockT=null;
+const lockGet=k=>{try{return Number(localStorage.getItem(k))||0}catch(e){return 0}},lockSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const lockLeft=()=>Math.max(0,Math.ceil((lockGet('gpc_lock_until')-Date.now())/1000));
+function showLock(){clearInterval(lockT);const tick=()=>{const n=lockLeft();if($('err'))err(n?'Too many wrong attempts. Try again in '+n+' seconds.':'');if(!n)clearInterval(lockT)};tick();lockT=setInterval(tick,1000)}
 async function doLogin(){
+  if(GPC_INITIALIZED&&lockLeft())return showLock();
   const p=$('lp').value,setup=!GPC_INITIALIZED;
   if(p.length<8)return err('Password must contain at least 8 characters.');
   if(setup&&p!==$('lp2').value)return err('Enter the same password twice.');
@@ -169,9 +175,14 @@ async function doLogin(){
   if(setup&&!body.name)return err('Enter the admin full name.');
   try{
     const result=await api('/api/gpc/login','POST',body);
-    API_TOKEN=result.token;sessionStorage.setItem('gpc_token',API_TOKEN);GPC_INITIALIZED=true;applyState(result.state,result.version);MUST_SIGN=!!result.must_sign;
+    API_TOKEN=result.token;sessionStorage.setItem('gpc_token',API_TOKEN);GPC_INITIALIZED=true;lockSet('gpc_fails',0);applyState(result.state,result.version);MUST_SIGN=!!result.must_sign;
     const actor=result.actor;me=actor.kind==='owner'?'owner':actor.id;sessionStorage.setItem('gpc_me',me);go('');route();
-  }catch(e){err(e.message)}
+  }catch(e){
+    if(setup||!(e.status>=400&&e.status<500))return err(e.message);
+    const n=lockGet('gpc_fails')+1;
+    if(n>=MAX_TRIES){lockSet('gpc_fails',0);lockSet('gpc_lock_until',Date.now()+LOCK_MS);return showLock()}
+    lockSet('gpc_fails',n);err(e.message+' ('+(MAX_TRIES-n)+' attempt'+(MAX_TRIES-n>1?'s':'')+' left)');
+  }
 }
 
 const tl=(c,v,l,h,s)=>`<a class="t ${c}" onclick="go('${h}')"><b>${v}</b><span>${l}</span>${s?'<small>'+s+'</small>':''}</a>`;
@@ -300,7 +311,9 @@ function payAg(id){
   if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)return;
   const box=$('install'),yes=$('installYes'),no=$('installNo'),iOS=/iphone|ipad|ipod/i.test(navigator.userAgent)&&!window.MSStream;
   let ev=null,ready=false,later=false;
-  const maybe=()=>{if(ready&&!later&&(ev||iOS))box.hidden=false};
+  // Per visit (tab): shows on opening and once more after a refresh
+  let shown=0,counted=false;try{shown=Number(sessionStorage.getItem('gpc_install_shown'))||0}catch(e){}
+  const maybe=()=>{if(!ready||later||shown>=2||!(ev||iOS))return;box.hidden=false;if(!counted){counted=true;try{sessionStorage.setItem('gpc_install_shown',shown+1)}catch(e){}}};
   addEventListener('beforeinstallprompt',e=>{e.preventDefault();ev=e;maybe()});
   addEventListener('appinstalled',()=>{ev=null;box.hidden=true});
   setTimeout(()=>{ready=true;if(iOS&&!ev){$('installTxt').textContent='Tap Share, then "Add to Home Screen".';yes.hidden=true;no.textContent='Got it'}maybe()},5000);
