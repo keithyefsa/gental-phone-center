@@ -106,7 +106,7 @@ footer a{color:var(--lk);text-decoration:none;font-weight:600}
 <script>
 const $=id=>document.getElementById(id),AGED=7;
 const API='https://bmy-api.yefsatech.online';
-let API_TOKEN=sessionStorage.getItem('gpc_token')||'',GPC_INITIALIZED=false,MUST_SIGN=false,INK=0;
+let API_TOKEN=sessionStorage.getItem('gpc_token')||'',GPC_INITIALIZED=false,MUST_SIGN=false,MUST_CHANGE=false,INK=0;
 const AGREEMENT=`<h3>Gentle Phone Center Agent Agreement</h3><p>By accepting phone stock, the agent agrees to:</p><ol><li>Keep every allocated phone safe and in good condition.</li><li>Keep serial numbers and stock movements traceable. Do not swap, lend or transfer stock without Admin approval.</li><li>Record every sale accurately with the correct customer, selling price and payment details.</li><li>Never sell, conceal, give away or personally use business stock without permission.</li><li>Earn only the commission assigned to the specific phone sold. Commission belongs to the individual phone, not a flat agent rate.</li><li>Immediately report loss, damage, theft, disputes or stock discrepancies to the Admin.</li><li>Return unsold stock and business property when requested or when the working relationship ends.</li><li>Cooperate with stock counts and account for all phones in your custody and recorded transactions.</li></ol><p>Misuse, unexplained shortages, false records or failure to account for stock may lead to deactivation and further action by the business.</p>`;
 let DB={owner:null,agents:[],stock:[],pays:[]},RDATA=[],NEXTNO=1,saveChain=Promise.resolve(),lastSaveError=null,STATE_VERSION=0;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -119,7 +119,7 @@ function snapshot(){return {...DB,receipts:RDATA,next_no:NEXTNO}}
 function queueSave(){if(!API_TOKEN)return true;lastSaveError=null;saveChain=saveChain.then(async()=>{const payload={...snapshot(),_version:STATE_VERSION};const result=await api('/api/gpc/state','PUT',payload);STATE_VERSION=Number(result.version||STATE_VERSION+1)}).catch(e=>{lastSaveError=e;alert('GPC could not save: '+e.message);return loadRemoteState().then(route).catch(()=>{}) });return true}
 const saveDB=()=>queueSave();
 const R=()=>RDATA,saveR=a=>{RDATA=a;return true};
-async function loadRemoteState(){const r=await api('/api/gpc/state');applyState(r.state,r.version);MUST_SIGN=!!r.must_sign;me=r.actor?.kind==='owner'?'owner':r.actor?.id; if(me!==null&&me!==undefined)sessionStorage.setItem('gpc_me',me)}
+async function loadRemoteState(){const r=await api('/api/gpc/state');applyState(r.state,r.version);MUST_SIGN=!!r.must_sign;MUST_CHANGE=!!r.must_change;me=r.actor?.kind==='owner'?'owner':r.actor?.id; if(me!==null&&me!==undefined)sessionStorage.setItem('gpc_me',me)}
 const agn=r=>!r.agent||r.agent==='Owner'?'Admin':r.agent;
 const uid=()=>Date.now()*1000+Math.floor(Math.random()*1e3);
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
@@ -131,7 +131,7 @@ const earned=a=>R().filter(r=>r.aid===a).reduce((s,r)=>s+(r.com||0),0),paid=a=>D
 const go=v=>{location.hash=v?'#'+v:'#'};
 const err=t=>{$('err').textContent=t};
 function sess(v){sessionStorage.setItem('gpc_me',v);me=v;go('');route()}
-function out(){sessionStorage.removeItem('gpc_me');sessionStorage.removeItem('gpc_token');API_TOKEN='';me=null;cart=[];CU={n:'',p:'',pay:0};MUST_SIGN=false;go('');route()}
+function out(){sessionStorage.removeItem('gpc_me');sessionStorage.removeItem('gpc_token');API_TOKEN='';me=null;cart=[];CU={n:'',p:'',pay:0};MUST_SIGN=false;MUST_CHANGE=false;go('');route()}
 function drawer(o){document.body.classList.toggle('open',!!o)}
 function page(t,b,x){$('app').innerHTML=`<div class="top"><h2>${t}</h2>${x||''}</div>`+b}
 
@@ -144,6 +144,7 @@ function route(){
   drawer(0);closeSheet();const mb=$('mb');
   if(!me){mb.hidden=true;$('dr').innerHTML='';return loginView()}
   if(!O()&&!(ag()&&ag().on)){out();return}
+  if(MUST_CHANGE){mb.hidden=true;$('dr').innerHTML='';return passView()}
   if(!O()&&MUST_SIGN){mb.hidden=true;$('dr').innerHTML='';return signView()}
   mb.hidden=false;
   const [p,id]=location.hash.slice(1).split('/');
@@ -154,6 +155,17 @@ function route(){
 }
 addEventListener('hashchange',route);
 addEventListener('keydown',e=>{if(e.key==='Enter'&&['lu','lp','lp2'].includes(e.target.id))doLogin()});
+
+// Shown after signing in with a temporary password; nothing else opens until it is replaced
+function passView(){
+  $('app').innerHTML=`<h1>GENTLE PHONE CENTER</h1><p class="sub">SET A NEW PASSWORD</p><div class="box"><p class="mu">You signed in with a temporary password. Choose your own to continue.</p><label for="np">New password (8+ characters)</label><input id="np" type="password" autocomplete="new-password"><label for="np2">Repeat new password</label><input id="np2" type="password" autocomplete="new-password"><div class="err" id="err" role="alert"></div><button class="btn" onclick="changePw()">Save password</button> <button class="btn g" onclick="out()">Sign out</button></div>`;
+}
+async function changePw(){
+  const p=$('np').value;
+  if(p.length<8)return err('Password must contain at least 8 characters.');
+  if(p!==$('np2').value)return err('Enter the same password twice.');
+  try{await api('/api/gpc/password','POST',{password:p});await loadRemoteState();go('');route()}catch(e){err(e.message)}
+}
 
 function loginView(){
   const f=!GPC_INITIALIZED;
@@ -175,7 +187,7 @@ async function doLogin(){
   if(setup&&!body.name)return err('Enter the admin full name.');
   try{
     const result=await api('/api/gpc/login','POST',body);
-    API_TOKEN=result.token;sessionStorage.setItem('gpc_token',API_TOKEN);GPC_INITIALIZED=true;lockSet('gpc_fails',0);applyState(result.state,result.version);MUST_SIGN=!!result.must_sign;
+    API_TOKEN=result.token;sessionStorage.setItem('gpc_token',API_TOKEN);GPC_INITIALIZED=true;lockSet('gpc_fails',0);applyState(result.state,result.version);MUST_SIGN=!!result.must_sign;MUST_CHANGE=!!result.must_change;
     const actor=result.actor;me=actor.kind==='owner'?'owner':actor.id;sessionStorage.setItem('gpc_me',me);go('');route();
   }catch(e){
     if(setup||!(e.status>=400&&e.status<500))return err(e.message);
